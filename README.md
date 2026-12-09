@@ -55,9 +55,15 @@ Open the **entire private link** printed in the terminal, including its fragment
 in your browser. The link grants access to start audits on this local instance;
 do not share it. Each restart creates a new link, so use the new link after
 restarting. Then enter the absolute path to a file or directory you are
-authorized to audit and start the scan. The first stage can take several minutes.
-Once Hi AUDIT finishes, the app sends its report to the Responses API to produce
-a review.
+authorized to audit and start the scan. The review runs in the background while
+the local app remains running. You can reload the same browser tab to check its
+status or retrieve the result; the tab stores only the local job identifier, not
+the report or API keys. If browser session storage is unavailable, keep the tab
+open. Closing the tab loses the identifier. Completed and failed jobs are held
+in the local app's memory for up to one hour (and may be evicted sooner); all
+local jobs are lost when the app restarts.
+Keep the tab open until the review has started. If the initial response is lost,
+the job may run without the tab receiving its identifier, so it cannot resume it.
 
 The per-instance access token prevents clients without the token from starting
 an audit, including other local OS users. It is not a security boundary against
@@ -72,6 +78,15 @@ defensive remediation from separate perspectives before synthesizing a final
 review. The model decides whether to delegate; a subagent is not guaranteed
 to run. Any subagents use the same model, so this is not an independent review
 by different models.
+
+The app submits the review with Responses API **background mode** and polls for
+the result. The default completion window is `soonest`. Keep the local app
+running while it checks the response; closing or restarting the app does not
+automatically cancel work already submitted to OpenAI, and closing or reloading
+the browser tab does not cancel it. On a local review timeout or tracking error,
+the app makes a best-effort cancellation request when it has a response ID;
+cancellation can fail and is not guaranteed.
+See the [background mode guide](https://developers.openai.com/api/docs/guides/background).
 
 Only the completed Hi AUDIT report is sent to OpenAI for this step. The request
 does not give the model tools to scan or read additional local files. The app
@@ -92,7 +107,8 @@ response, so check your OpenAI usage and account limits.
 - The Hi AUDIT report, which may contain code snippets or sensitive information,
   is sent to OpenAI for the review. Review the [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data)
   that apply to your account before submitting confidential data. The request
-  sets `store: false`, which does not by itself enable Zero Data Retention.
+  sets `store: false`, but background mode still temporarily stores response
+  data for processing and retrieval; this does not enable Zero Data Retention.
 - Hi AUDIT Agent may write a `.hiaudit_colmad_session` cache in the target
   directory to resume a scan. Review this file before sharing the workspace.
 - Your own Hi AUDIT and OpenAI accounts, quotas, and charges apply separately.
