@@ -140,16 +140,22 @@ test("only one audit can run at a time", async () => {
   });
 });
 
-test("Responses requests send the report with storage disabled and handle success and refusal", async () => {
+test("Responses Multi-agent returns only the root agent's final answer", async () => {
   const originalFetch = globalThis.fetch;
   let payload;
-  let refuse = false;
+  const rootFinal = { type: "message", agent: { agent_name: "/root" }, phase: "final_answer" };
   globalThis.fetch = async (url, options) => {
     assert.equal(url, "https://api.openai.com/v1/responses");
     assert.equal(options.headers.Authorization, `Bearer ${openaiKey}`);
+    assert.equal(options.headers["OpenAI-Beta"], "responses_multi_agent=v1");
     payload = JSON.parse(options.body);
-    const content = refuse ? { type: "refusal", refusal: "Cannot complete" } : { type: "output_text", text: "Review complete" };
-    return new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [content] }] }), { status: 200 });
+    return new Response(JSON.stringify({ status: "completed", output: [
+      { type: "message", agent: { agent_name: "/root/reviewer" }, phase: "final_answer", content: [{ type: "output_text", text: "Private subagent draft" }] },
+      { type: "message", agent: { agent_name: "/root/reviewer" }, phase: "final_answer", content: [{ type: "refusal", refusal: "Subagent refusal" }] },
+      { type: "message", agent: { agent_name: "/root" }, phase: "commentary", content: [{ type: "output_text", text: "Internal root draft" }] },
+      { type: "agent_message", content: [{ type: "output_text", text: "Internal agent message" }] },
+      { ...rootFinal, content: [{ type: "output_text", text: "Review complete" }] },
+    ] }), { status: 200 });
   };
   try {
     await withApp({ runAgent: async ({ reportFile }) => writeFile(reportFile, JSON.stringify({ findings: [] })) }, async (port) => {
@@ -158,9 +164,45 @@ test("Responses requests send the report with storage disabled and handle succes
       assert.equal(success.body.report, "Review complete");
       assert.equal(payload.model, "test-model");
       assert.equal(payload.store, false);
+      assert.deepEqual(payload.multi_agent, { enabled: true, max_concurrent_subagents: 2 });
       assert.match(payload.input, /findings/);
-      refuse = true;
-      assert.equal((await auditRequest(port, { path: os.tmpdir() })).status, 502);
+      assert.match(payload.input, /\n<report>\n/);
+    });
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("Responses Multi-agent rejects refusals, incomplete responses and missing root answers", async () => {
+  const originalFetch = globalThis.fetch;
+  let answer;
+  const rootFinal = { type: "message", agent: { agent_name: "/root" }, phase: "final_answer" };
+  globalThis.fetch = async () => answer;
+  try {
+    await withApp({ runAgent: async ({ reportFile }) => writeFile(reportFile, JSON.stringify({ findings: [] })) }, async (port) => {
+      for (const response of [
+        { status: "completed", output: [{ ...rootFinal, content: [{ type: "refusal", refusal: "Cannot complete" }] }] },
+        { status: "incomplete", output: [{ ...rootFinal, content: [{ type: "output_text", text: "Incomplete review" }] }] },
+        { status: "completed", output: [{ type: "message", agent: { agent_name: "/root/child" }, phase: "final_answer", content: [{ type: "output_text", text: "Only subagent text" }] }] },
+        { status: "completed", output: [] },
+        { status: "completed", output: [{ ...rootFinal, content: [{ type: "output_text", text: "  " }] }] },
+      ]) {
+        answer = new Response(JSON.stringify(response), { status: 200 });
+        const result = await auditRequest(port, { path: os.tmpdir() });
+        assert.equal(result.status, 502);
+        assert.equal(typeof result.body.error, "string");
+        assert.equal(Object.hasOwn(result.body, "report"), false);
+      }
+      answer = new Response("Unauthorized", { status: 401 });
+      const unauthorized = await auditRequest(port, { path: os.tmpdir() });
+      assert.equal(unauthorized.status, 502);
+      assert.doesNotMatch(JSON.stringify(unauthorized.body), /test-openai-key|test-hiaudit-key/);
+      for (const status of [400, 422]) {
+        answer = new Response("Model does not support multi-agent", { status });
+        const incompatible = await auditRequest(port, { path: os.tmpdir() });
+        assert.equal(incompatible.status, 502);
+        assert.match(incompatible.body.error, /OPENAI_MODEL/);
+        assert.match(incompatible.body.error, /Multi-agent/);
+        assert.doesNotMatch(JSON.stringify(incompatible.body), /test-openai-key|test-hiaudit-key/);
+      }
     });
   } finally { globalThis.fetch = originalFetch; }
 });

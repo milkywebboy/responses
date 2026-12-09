@@ -48,7 +48,7 @@ form.addEventListener("submit", async (event) => {
   emptyState.hidden = false;
   emptyState.querySelector("h3").textContent = "Reviewing your project.";
   emptyState.querySelector("p").textContent = "This may take a few minutes. Keep this page open.";
-  setFeedback("Running Hi AUDIT and preparing your review. This can take a few minutes.");
+  setFeedback("Running Hi AUDIT and preparing a Responses Multi-agent beta review. This can take a few minutes.");
 
   try {
     const response = await fetch("/api/audit", {
