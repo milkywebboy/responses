@@ -8,7 +8,7 @@ The scan is performed by the separately installed **Hi AUDIT Agent** and the
 Hi AUDIT service. This repository contains the app and integration only; it
 does not include the Hi AUDIT analysis engine.
 
-<img src="docs/images/how-it-works.svg" width="420" alt="Project, Hi AUDIT, Responses API with Multi-agent and Background, then report">
+<img src="docs/images/workflow-modes.svg" width="420" alt="Project, Hi AUDIT, Responses API with Multi-agent and Background, then report">
 
 The local app sends source to Hi AUDIT, then forwards the audit report to OpenAI for a background review.
 
