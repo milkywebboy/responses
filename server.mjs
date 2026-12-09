@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
-import { constants } from "node:fs";
-import { access, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readPrivateEnv, redactSecrets, resolveAgentExecutable } from "./security-helpers.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(root, "public");
@@ -15,12 +16,7 @@ const responsesTimeoutMs = 240_000;
 
 // Values explicitly set in .env take precedence over inherited environment values.
 async function loadConfig() {
-  let contents = "";
-  try {
-    contents = await readFile(path.join(root, ".env"), "utf8");
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
+  const contents = await readPrivateEnv(path.join(root, ".env"));
   const env = {};
   for (const line of contents.split(/\r?\n/)) {
     const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
@@ -43,26 +39,18 @@ async function loadConfig() {
   };
 }
 
-export function createApp({ config, runAgent: injectedRunAgent, createResponse, isAgentAvailable } = {}) {
+export function createApp({ config, authToken = randomBytes(32).toString("base64url"), runAgent: injectedRunAgent, createResponse, isAgentAvailable } = {}) {
 const port = Number(config.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535) {
   throw new Error("PORT must be an integer between 0 and 65535.");
 }
+if (typeof authToken !== "string" || !authToken) {
+  throw new Error("The local access token must be a non-empty string.");
+}
+const expectedToken = Buffer.from(authToken, "utf8");
 
 async function agentAvailable() {
-  const names = process.platform === "win32" && !path.extname(config.agent)
-    ? [config.agent, `${config.agent}.exe`] : [config.agent];
-  const paths = path.isAbsolute(config.agent) || config.agent.includes(path.sep)
-    ? [""] : (process.env.PATH || "").split(path.delimiter);
-  for (const dir of paths) {
-    for (const name of names) {
-      try {
-        await access(dir ? path.join(dir, name) : name, constants.X_OK);
-        return true;
-      } catch { /* Try the next candidate. */ }
-    }
-  }
-  return false;
+  return Boolean(await resolveAgentExecutable(config.agent, { cwd: root }));
 }
 
 class PublicError extends Error {
@@ -90,6 +78,13 @@ function validOrigin(req) {
   return req.headers.origin === `http://${req.headers.host}`;
 }
 
+function validLocalToken(req) {
+  const supplied = req.headers["x-local-token"];
+  if (typeof supplied !== "string") return false;
+  const candidate = Buffer.from(supplied, "utf8");
+  return candidate.length === expectedToken.length && timingSafeEqual(candidate, expectedToken);
+}
+
 async function readRequest(req) {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] || "")) {
     throw new PublicError(415, "Use application/json.");
@@ -105,13 +100,15 @@ async function readRequest(req) {
   catch { throw new PublicError(400, "Invalid JSON request."); }
 }
 
-function runAgent(scope, reportFile, licenseFile) {
+async function runAgent(scope, reportFile, licenseFile) {
+  const executable = await resolveAgentExecutable(config.agent, { cwd: root });
+  if (!executable) throw new PublicError(502, "Could not start Hi AUDIT Agent. Check that it is an executable file and available in PATH.");
   return new Promise((resolve, reject) => {
     // Avoid passing either API key in arguments or inheriting them into the child.
     const env = { ...process.env, HIAUDIT_LICENSE_PATH: licenseFile };
     delete env.OPENAI_API_KEY;
     delete env.HIAUDIT_API_KEY;
-    const child = spawn(config.agent, ["scan", scope, "--output", reportFile], {
+    const child = spawn(executable, ["scan", scope, "--output", reportFile], {
       cwd: root, env, shell: false, stdio: "ignore", windowsHide: true,
     });
     let timedOut = false;
@@ -189,8 +186,13 @@ async function handleAudit(req, res) {
     let parsed;
     try { parsed = JSON.parse(raw); } catch { throw new PublicError(502, "Hi AUDIT Agent returned an invalid report."); }
     if (!parsed || !Array.isArray(parsed.findings)) throw new PublicError(502, "Hi AUDIT Agent returned an unexpected report format.");
-    // Do not forward either configured key if a report happens to contain it.
-    const report = JSON.stringify(parsed).replaceAll(config.openaiKey, "[REDACTED]").replaceAll(config.hiauditKey, "[REDACTED]");
+    // Redact before serialization so JSON escapes cannot conceal a key.
+    let report;
+    try {
+      report = JSON.stringify(redactSecrets(parsed, [config.openaiKey, config.hiauditKey]));
+    } catch {
+      throw new PublicError(502, "The audit report could not be safely redacted.");
+    }
     review = await (createResponse ? createResponse(report) : createReview(report));
   } finally {
     try {
@@ -222,6 +224,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/api/audit") {
       if (!validOrigin(req)) throw new PublicError(403, "Invalid origin.");
+      if (!validLocalToken(req)) throw new PublicError(403, "Local access not authorized. Open the link printed when the app started.");
       return await handleAudit(req, res);
     }
     if (req.method === "GET" && files[url.pathname]) {
@@ -242,6 +245,7 @@ return server;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const config = await loadConfig();
-  const server = createApp({ config });
-  server.listen(Number(config.port), "127.0.0.1", () => console.log(`Hi AUDIT Responses is running at http://127.0.0.1:${server.address().port}`));
+  const authToken = randomBytes(32).toString("base64url");
+  const server = createApp({ config, authToken });
+  server.listen(Number(config.port), "127.0.0.1", () => console.log(`Open this private link to use Hi AUDIT Responses: http://127.0.0.1:${server.address().port}/#token=${authToken}`));
 }

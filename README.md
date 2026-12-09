@@ -36,14 +36,33 @@ Edit `.env` and set both `HIAUDIT_API_KEY` and `OPENAI_API_KEY`. Optionally set
 excluded from Git and must not be committed or shared. Values specified in
 `.env` take precedence over inherited environment variables.
 
+On macOS or Linux, restrict the file to your own account before starting:
+
+```sh
+chmod 600 .env
+```
+
+On POSIX systems the app checks the file owner and permission bits before
+reading `.env`. This check does not establish whether access control lists
+(ACLs) grant additional access. On Windows, file ownership and access controls
+must be managed separately.
+
 ```sh
 npm start
 ```
 
-Open the local address printed in the terminal, enter the absolute path to a
-file or directory you are authorized to audit, and start the scan. The first
-stage can take several minutes. Once Hi AUDIT finishes, the app sends its
-report to the Responses API to produce a review.
+Open the **entire private link** printed in the terminal, including its fragment,
+in your browser. The link grants access to start audits on this local instance;
+do not share it. Each restart creates a new link, so use the new link after
+restarting. Then enter the absolute path to a file or directory you are
+authorized to audit and start the scan. The first stage can take several minutes.
+Once Hi AUDIT finishes, the app sends its report to the Responses API to produce
+a review.
+
+The per-instance access token prevents clients without the token from starting
+an audit, including other local OS users. It is not a security boundary against
+malicious processes running as your OS user, browser extensions, or anyone who
+can see the private link or terminal output. Use a trusted local environment.
 
 ## How the review works
 

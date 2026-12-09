@@ -8,6 +8,7 @@ import { createApp } from "../server.mjs";
 
 const openaiKey = "test-openai-key";
 const hiauditKey = "test-hiaudit-key";
+const localToken = "A".repeat(43);
 
 async function freePort() {
   const socket = http.createServer();
@@ -20,7 +21,7 @@ async function freePort() {
 async function withApp(overrides, fn) {
   const port = await freePort();
   const config = { openaiKey, hiauditKey, agent: "mock-agent", model: "test-model", port, ...overrides.config };
-  const server = createApp({ ...overrides, config, isAgentAvailable: overrides.isAgentAvailable ?? (async () => true) });
+  const server = createApp({ ...overrides, config, authToken: localToken, isAgentAvailable: overrides.isAgentAvailable ?? (async () => true) });
   await new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
   try { return await fn(port); }
   finally { await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
@@ -44,8 +45,20 @@ function request(port, method, url, body, headers = {}) {
 }
 
 function auditRequest(port, body, headers = {}) {
-  return request(port, "POST", "/api/audit", body, { Origin: `http://127.0.0.1:${port}`, ...headers });
+  return request(port, "POST", "/api/audit", body, { Origin: `http://127.0.0.1:${port}`, "X-Local-Token": localToken, ...headers });
 }
+
+test("audit requires the local token before accessing a scope", async () => {
+  let called = false;
+  await withApp({ runAgent: async () => { called = true; } }, async (port) => {
+    const origin = `http://127.0.0.1:${port}`;
+    assert.equal((await request(port, "POST", "/api/audit", { path: os.tmpdir() }, { Origin: origin })).status, 403);
+    assert.equal((await auditRequest(port, { path: os.tmpdir() }, { "X-Local-Token": "wrong" })).status, 403);
+    assert.equal(called, false);
+    const status = await request(port, "GET", "/api/status");
+    assert.equal(JSON.stringify(status.body).includes(localToken), false);
+  });
+});
 
 test("audit hands the scoped report to Responses and removes its private temporary credentials", async () => {
   let temporaryLicense;
@@ -70,6 +83,21 @@ test("audit hands the scoped report to Responses and removes its private tempora
     assert.equal(receivedReport.includes(hiauditKey), false);
     assert.equal(JSON.parse(receivedReport).findings[0].title, "Example");
     await assert.rejects(stat(temporaryLicense), { code: "ENOENT" });
+  });
+});
+
+test("redacts configured secrets from structured report data before sending it", async () => {
+  const quotedKey = 'fixture-"quoted\\key';
+  let sent;
+  await withApp({
+    config: { openaiKey: quotedKey },
+    runAgent: async ({ reportFile }) => writeFile(reportFile, JSON.stringify({
+      findings: [{ title: quotedKey, [quotedKey]: `nested ${quotedKey}` }],
+    })),
+    createResponse: async (report) => { sent = JSON.parse(report); return "done"; },
+  }, async (port) => {
+    assert.equal((await auditRequest(port, { path: os.tmpdir() })).status, 200);
+    assert.deepEqual(sent.findings, [{ title: "[REDACTED]", "[REDACTED]": "nested [REDACTED]" }]);
   });
 });
 

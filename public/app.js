@@ -8,6 +8,28 @@ const emptyState = document.querySelector("#empty-state");
 const reportArea = document.querySelector("#report-area");
 const reportText = document.querySelector("#report-text");
 const copyButton = document.querySelector("#copy-button");
+const tokenStorageKey = "hiaudit-local-token";
+const validToken = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value);
+const authorizationMessage = "Open the full URL printed by npm start to authorize this browser tab.";
+
+// Fragments never reach the server. Remove the token from the address bar as
+// soon as it has been read; retain it only for this browser tab.
+let localToken = null;
+const fragment = window.location.hash;
+if (fragment) {
+  const candidate = new URLSearchParams(fragment.slice(1)).get("token");
+  history.replaceState(history.state, "", window.location.pathname + window.location.search);
+  if (validToken(candidate)) localToken = candidate;
+  try {
+    if (localToken) sessionStorage.setItem(tokenStorageKey, localToken);
+    else sessionStorage.removeItem(tokenStorageKey);
+  } catch { /* The in-memory token still works if browser storage is disabled. */ }
+} else {
+  try {
+    const saved = sessionStorage.getItem(tokenStorageKey);
+    if (validToken(saved)) localToken = saved;
+  } catch { /* The user can reopen the startup URL. */ }
+}
 
 function setFeedback(message, isError = false) {
   feedback.textContent = message;
@@ -15,6 +37,10 @@ function setFeedback(message, isError = false) {
 }
 
 async function checkSetup() {
+  if (!localToken) {
+    setFeedback(authorizationMessage, true);
+    return;
+  }
   try {
     const response = await fetch("/api/status");
     if (!response.ok) throw new Error("Could not check setup.");
@@ -33,8 +59,12 @@ async function checkSetup() {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const path = pathInput.value.trim();
-  if (!path) {
+  if (!localToken) {
+    setFeedback(authorizationMessage, true);
+    return;
+  }
+  const path = pathInput.value;
+  if (!path.trim()) {
     setFeedback("Enter a project path to start your review.", true);
     pathInput.focus();
     return;
@@ -53,11 +83,16 @@ form.addEventListener("submit", async (event) => {
   try {
     const response = await fetch("/api/audit", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Local-Token": localToken },
       body: JSON.stringify({ path }),
     });
     let data;
     try { data = await response.json(); } catch { throw new Error("The server returned an invalid response."); }
+    if (response.status === 403) {
+      localToken = null;
+      try { sessionStorage.removeItem(tokenStorageKey); } catch { /* Storage is optional. */ }
+      throw new Error(authorizationMessage);
+    }
     if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : "Review failed. Please try again.");
     if (typeof data.report !== "string" || !data.report.trim()) throw new Error("The review returned an empty report.");
     reportText.textContent = data.report;
