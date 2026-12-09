@@ -8,6 +8,10 @@ The scan is performed by the separately installed **Hi AUDIT Agent** and the
 Hi AUDIT service. This repository contains the app and integration only; it
 does not include the Hi AUDIT analysis engine.
 
+![Hi AUDIT Agent review screen showing a sample security report](docs/images/review-demo.jpg)
+
+*Example screen with a synthetic project and sample findings; this is not a real audit result.*
+
 ## Requirements
 
 - Node.js 20 or later.
