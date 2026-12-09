@@ -8,9 +8,9 @@ The scan is performed by the separately installed **Hi AUDIT Agent** and the
 Hi AUDIT service. This repository contains the app and integration only; it
 does not include the Hi AUDIT analysis engine.
 
-![Hi AUDIT Agent review screen showing a sample security report](docs/images/review-demo.jpg)
+![Workflow from a local project through Hi AUDIT and Responses API to a review report](docs/images/how-it-works.svg)
 
-*Example screen with a synthetic project and sample findings; this is not a real audit result.*
+The local app sends source to Hi AUDIT, then forwards the audit report to OpenAI for a background review.
 
 ## Requirements
 

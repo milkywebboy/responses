@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 710" role="img" aria-labelledby="title description">
+  <title id="title">How Hi AUDIT works with the Responses API</title>
+  <desc id="description">The local app sends project source to the Hi AUDIT service, then sends the audit report to the OpenAI Responses API for a background review. The user reads and verifies the resulting report.</desc>
+  <rect width="620" height="710" rx="18" fill="#111510"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+    <text x="40" y="55" fill="#f3f6ee" font-size="30" font-weight="700">How it works</text>
+    <text x="40" y="87" fill="#c6cebf" font-size="20">Your local app coordinates the review</text>
+
+    <g fill="#1b211a" stroke="#485344" stroke-width="2">
+      <rect x="40" y="118" width="540" height="102" rx="12"/>
+      <rect x="40" y="257" width="540" height="102" rx="12"/>
+      <rect x="40" y="396" width="540" height="102" rx="12"/>
+      <rect x="40" y="535" width="540" height="102" rx="12"/>
+    </g>
+
+    <g fill="#d4f57d">
+      <circle cx="78" cy="169" r="20"/>
+      <circle cx="78" cy="308" r="20"/>
+      <circle cx="78" cy="447" r="20"/>
+      <circle cx="78" cy="586" r="20"/>
+    </g>
+    <g fill="#17210e" text-anchor="middle" font-size="20" font-weight="700">
+      <text x="78" y="176">1</text>
+      <text x="78" y="315">2</text>
+      <text x="78" y="454">3</text>
+      <text x="78" y="593">4</text>
+    </g>
+
+    <g fill="#f3f6ee" font-size="26" font-weight="700">
+      <text x="116" y="162">Your project</text>
+      <text x="116" y="301">Hi AUDIT</text>
+      <text x="116" y="440">Responses API</text>
+      <text x="116" y="579">Your report</text>
+    </g>
+    <g fill="#c6cebf" font-size="20">
+      <text x="116" y="193">Select a local file or folder</text>
+      <text x="116" y="332">Agent sends source to the service</text>
+      <text x="116" y="471">App sends report for background review</text>
+      <text x="116" y="610">Review findings and next steps</text>
+    </g>
+
+    <g fill="none" stroke="#b6d77b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M310 226v22m-8-8 8 8 8-8"/>
+      <path d="M310 365v22m-8-8 8 8 8-8"/>
+      <path d="M310 504v22m-8-8 8 8 8-8"/>
+    </g>
+  </g>
+</svg>
